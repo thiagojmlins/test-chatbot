@@ -1,7 +1,6 @@
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
-from sqlalchemy.engine import Engine
 from database import Base, get_db
 import os
 
@@ -13,11 +12,6 @@ engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": Fal
 
 # Create a session local for testing
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-# Ensure the same connection is used for all database sessions
-@event.listens_for(Engine, "connect")
-def do_connect(dbapi_connection, connection_record):
-    dbapi_connection.isolation_level = None
 
 @pytest.fixture(scope="function")
 def db() -> Session:
@@ -33,6 +27,9 @@ def db() -> Session:
         session.close()
         # Drop the tables after each test
         Base.metadata.drop_all(bind=engine)
+        # Close pooled connections before deleting the file, otherwise the
+        # next test reuses a handle to the deleted file ("readonly database")
+        engine.dispose()
         # Clean up test database file
         if os.path.exists("./test_performance.db"):
             os.remove("./test_performance.db")
@@ -45,6 +42,13 @@ def setup_database():
     yield
     # Drop the tables after each test
     Base.metadata.drop_all(bind=engine)
+    engine.dispose()
     # Clean up test database file
     if os.path.exists("./test_performance.db"):
         os.remove("./test_performance.db") 
+
+@pytest.fixture(autouse=True)
+def stub_llm(monkeypatch):
+    """Never call the real LLM API from tests: stub the reply generator."""
+    import chatbot
+    monkeypatch.setattr(chatbot, "generate_reply", lambda content: f"Stub reply to: {content}")

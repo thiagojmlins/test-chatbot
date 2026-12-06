@@ -301,7 +301,8 @@ class QueryService:
             "bot_messages": total_stats.bot_messages or 0,
             "daily_activity": [
                 {
-                    "date": stat.date.isoformat(),
+                    # func.date() yields a date on PostgreSQL but a string on SQLite
+                    "date": stat.date.isoformat() if hasattr(stat.date, "isoformat") else str(stat.date),
                     "message_count": stat.count
                 }
                 for stat in daily_stats
