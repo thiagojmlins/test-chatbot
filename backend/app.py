@@ -12,7 +12,6 @@ from routers.messages import router as message_router
 from routers.users import router as user_router
 import models, schemas
 from sqlalchemy.orm import Session
-from core.exceptions import setup_exception_handlers
 from core.middleware import setup_performance_middleware
 import logging
 
@@ -41,8 +40,6 @@ app.add_middleware(
 # Setup performance monitoring middleware
 setup_performance_middleware(app)
 
-# Setup exception handlers
-setup_exception_handlers(app)
 
 # Error handling
 @app.exception_handler(ChatbotException)

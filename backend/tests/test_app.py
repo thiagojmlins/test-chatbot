@@ -1,7 +1,6 @@
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.engine import Engine
 from fastapi.testclient import TestClient
 from database import Base, get_db
 from models import User, Message
@@ -10,6 +9,9 @@ from core.auth import get_password_hash
 from core.config import SQLALCHEMY_DATABASE_URL
 from services.chat import ChatService
 from unittest.mock import patch, MagicMock, ANY
+from datetime import datetime
+
+NOW = datetime(2026, 1, 1, 12, 0, 0)
 
 # Create the engine with shared connection across threads
 engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
@@ -17,16 +19,15 @@ engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread
 # Create a session local for testing
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# Ensure the same connection is used for all database sessions
-@event.listens_for(Engine, "connect")
-def do_connect(dbapi_connection, connection_record):
-    dbapi_connection.isolation_level = None
-
 # Dependency override for FastAPI
 def override_get_db():
     db = TestingSessionLocal()
     try:
         yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
@@ -109,8 +110,8 @@ def test_protected_route_without_token(setup_database):
 @patch.object(ChatService, 'create_message')
 def test_send_message_with_token(mock_create_message, authenticated_client):
     mock_create_message.return_value = (
-        Message(id=1, user_id=authenticated_client["user_id"], content="Hello, chatbot!", is_from_user=True, reply_to=None),
-        Message(id=2, user_id=authenticated_client["user_id"], content="This is a mock response", is_from_user=False, reply_to=1)
+        Message(id=1, user_id=authenticated_client["user_id"], content="Hello, chatbot!", is_from_user=True, reply_to=None, created_at=NOW, updated_at=NOW),
+        Message(id=2, user_id=authenticated_client["user_id"], content="This is a mock response", is_from_user=False, reply_to=1, created_at=NOW, updated_at=NOW)
     )
 
     response = authenticated_client["client"].post("/messages/", json={"content": "Hello, chatbot!"})
@@ -125,8 +126,8 @@ def test_send_message_with_token(mock_create_message, authenticated_client):
 @patch.object(ChatService, 'edit_message_and_update_reply')
 def test_edit_message_with_token(mock_edit_message, authenticated_client):
     mock_edit_message.return_value = (
-        Message(id=1, user_id=authenticated_client["user_id"], content="Updated content", is_from_user=True, reply_to=None),
-        Message(id=2, user_id=authenticated_client["user_id"], content="Updated response", is_from_user=False, reply_to=1)
+        Message(id=1, user_id=authenticated_client["user_id"], content="Updated content", is_from_user=True, reply_to=None, created_at=NOW, updated_at=NOW),
+        Message(id=2, user_id=authenticated_client["user_id"], content="Updated response", is_from_user=False, reply_to=1, created_at=NOW, updated_at=NOW)
     )
 
     # Create a message first
@@ -150,7 +151,7 @@ def test_edit_message_with_token(mock_edit_message, authenticated_client):
 
 @patch.object(ChatService, 'delete_message')
 def test_delete_message_with_token(mock_delete_message, authenticated_client):
-    mock_delete_message.return_value = Message(id=1, user_id=authenticated_client["user_id"], content="Message to delete", is_from_user=True)
+    mock_delete_message.return_value = Message(id=1, user_id=authenticated_client["user_id"], content="Message to delete", is_from_user=True, created_at=NOW, updated_at=NOW)
 
     # Create a message first
     with TestingSessionLocal() as db:
@@ -167,7 +168,9 @@ def test_delete_message_with_token(mock_delete_message, authenticated_client):
         "user_id": authenticated_client["user_id"],
         "content": "Message to delete",
         "is_from_user": True,
-        "reply_to": None
+        "reply_to": None,
+        "created_at": NOW.isoformat(),
+        "updated_at": NOW.isoformat(),
     }
 
     mock_delete_message.assert_called_once_with(ANY, authenticated_client["user_id"], message.id)
