@@ -64,13 +64,18 @@ def get_db() -> Generator[Session, None, None]:
         Session: SQLAlchemy database session
         
     Note:
-        This function automatically handles session cleanup.
+        Services only flush; the unit of work is committed here once the
+        request handler succeeds, and rolled back if it raises anything.
     """
     db = SessionLocal()
     try:
         yield db
+        db.commit()
     except SQLAlchemyError as e:
         logger.error(f"Database error in session: {e}")
+        db.rollback()
+        raise
+    except Exception:
         db.rollback()
         raise
     finally:

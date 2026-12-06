@@ -11,36 +11,52 @@ import models
 class TestPerformance:
     """Test performance optimizations and caching functionality."""
     
-    def test_cache_functionality(self, db: Session):
-        """Test that caching is working properly."""
-        # Create a test user
-        from schemas import UserCreate
-        user_data = UserCreate(username="perf_test_user", password="testpass123")
-        user = UserService.create_new_user(db, user_data)
-        
-        # Test user caching
-        start_time = time.time()
-        user1 = QueryService.get_user_by_id(db, user.id)
-        first_query_time = time.time() - start_time
-        
-        start_time = time.time()
-        user2 = QueryService.get_user_by_id(db, user.id)
-        second_query_time = time.time() - start_time
-        
-        # Second query should be faster (cached)
-        assert user1.id == user2.id
-        assert second_query_time < first_query_time
-        
-        # Test cache invalidation
-        cache_manager.delete_pattern("user:*")
-        
-        start_time = time.time()
-        user3 = QueryService.get_user_by_id(db, user.id)
-        third_query_time = time.time() - start_time
-        
-        # Third query should be slower again (cache cleared)
-        assert third_query_time > second_query_time
-    
+    def test_cache_functionality(self, monkeypatch):
+        """Test that cached results are reused and cleared by invalidation.
+
+        Uses an in-memory stand-in for Redis so the test is deterministic and
+        does not depend on a Redis server or on timing.
+        """
+        import fnmatch
+        from core.cache import cached, cache_invalidate
+
+        class FakeRedis:
+            def __init__(self):
+                self.store = {}
+            def get(self, key):
+                return self.store.get(key)
+            def setex(self, key, ttl, value):
+                self.store[key] = value
+                return True
+            def keys(self, pattern):
+                return [k for k in self.store if fnmatch.fnmatch(k, pattern)]
+            def delete(self, *keys):
+                return sum(self.store.pop(k, None) is not None for k in keys)
+
+        monkeypatch.setattr(cache_manager, "redis_client", FakeRedis())
+        monkeypatch.setattr(cache_manager, "enabled", True)
+
+        calls = []
+
+        @cached(key_prefix="user")
+        def load_user(user_id):
+            calls.append(user_id)
+            return {"id": user_id, "username": f"user{user_id}"}
+
+        @cache_invalidate("user:*")
+        def update_user(user_id):
+            return user_id
+
+        # First call computes, second is served from cache
+        assert load_user(1) == {"id": 1, "username": "user1"}
+        assert load_user(1) == {"id": 1, "username": "user1"}
+        assert calls == [1]
+
+        # Invalidation clears the cache, so the next call computes again
+        update_user(1)
+        assert load_user(1) == {"id": 1, "username": "user1"}
+        assert calls == [1, 1]
+
     def test_paginated_query_performance(self, db: Session):
         """Test paginated query performance with large datasets."""
         # Create a test user
@@ -149,6 +165,8 @@ class TestPerformance:
         
         # Get user (should cache)
         user1 = QueryService.get_user_by_id(db, user.id)
+        # Same session returns the same ORM instance, so keep the old value
+        updated_at_before = user1.updated_at
         
         # Update user (should invalidate cache)
         UserService.update_user_password(db, user.id, "newpassword123")
@@ -158,7 +176,7 @@ class TestPerformance:
         
         assert user1.id == user2.id
         # The updated_at timestamp should be different
-        assert user2.updated_at > user1.updated_at
+        assert user2.updated_at > updated_at_before
     
     def test_database_indexes(self, db: Session):
         """Test that database indexes are working properly."""
@@ -186,6 +204,7 @@ class TestPerformance:
     
     def test_connection_pool_performance(self, db: Session):
         """Test database connection pool performance."""
+        from schemas import UserCreate
         # Test multiple concurrent-like operations
         start_time = time.time()
         
