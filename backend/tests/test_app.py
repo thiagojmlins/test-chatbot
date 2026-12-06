@@ -211,6 +211,19 @@ def test_message_not_found(authenticated_client):
     }
 
 
+def test_message_history_returns_list(authenticated_client):
+    """/messages/history returns a plain list of the user's messages, newest first."""
+    with TestingSessionLocal() as db:
+        first = Message(user_id=authenticated_client["user_id"], content="first", is_from_user=True,
+                        created_at=datetime(2026, 1, 1, 10), updated_at=datetime(2026, 1, 1, 10))
+        second = Message(user_id=authenticated_client["user_id"], content="second", is_from_user=True,
+                         created_at=datetime(2026, 1, 1, 11), updated_at=datetime(2026, 1, 1, 11))
+        db.add_all([first, second])
+        db.commit()
 
+    response = authenticated_client["client"].get("/messages/history")
 
-
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
+    assert [m["content"] for m in data] == ["second", "first"]
