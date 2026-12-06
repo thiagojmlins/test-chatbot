@@ -25,8 +25,14 @@ class Message(Base):
         Index('idx_messages_user_from_user', 'user_id', 'is_from_user'),
         # Index for reply lookups
         Index('idx_messages_reply_to', 'reply_to'),
-        # Index for content search (if needed)
-        Index('idx_messages_content_gin', 'content', postgresql_using='gin'),
+        # Trigram index so ILIKE '%term%' content search can use an index
+        # (needs the pg_trgm extension, created in database.init_db)
+        Index(
+            'idx_messages_content_gin',
+            'content',
+            postgresql_using='gin',
+            postgresql_ops={'content': 'gin_trgm_ops'},
+        ),
     )
 
 class User(Base):
