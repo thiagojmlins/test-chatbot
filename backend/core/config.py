@@ -82,3 +82,6 @@ def validate_config():
 # Validate configuration on import (except during testing)
 if not TESTING:
     validate_config() 
+# Celery Configuration
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", REDIS_URL)
+CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", REDIS_URL)
