@@ -121,5 +121,6 @@ def get_history(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100)
 ):
-    messages = ChatService.get_messages_paginated(db, current_user.id, skip=skip, limit=limit)
+    # The frontend expects a plain list (newest first), not the paginated tuple
+    messages, _total = ChatService.get_messages_paginated(db, current_user.id, skip=skip, limit=limit)
     return messages 
