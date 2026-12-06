@@ -212,6 +212,10 @@ def receive_checkin(dbapi_connection, connection_record):
 def init_db():
     """Initialize database tables."""
     try:
+        if engine.dialect.name == "postgresql":
+            # Required by the trigram GIN index on messages.content
+            with engine.begin() as conn:
+                conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
         Base.metadata.create_all(bind=engine)
         logger.info("Database tables created successfully")
     except SQLAlchemyError as e:
